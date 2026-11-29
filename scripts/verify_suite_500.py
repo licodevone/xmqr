@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Isolated Broker + Client + Admin smoke at 500 or 1000 MQTT connections."""
+"""Isolated Broker + Client + Admin smoke at 500, 1000 or 2000 MQTT connections."""
 import argparse
 from contextlib import ExitStack
 import hashlib
@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
@@ -54,9 +55,22 @@ def run(args, root):
     env["RUST_LOG"] = "warn"
     opener = build_opener(ProxyHandler({}))
 
+    shutdown_mode = args.shutdown_mode
+    drain_seconds = None
+    shutdown_seconds = None
     with ExitStack() as stack:
         broker = Broker(root, args.broker, None, connections=limit)
-        stack.callback(broker.shutdown)
+        shutdown_started = False
+
+        def shutdown_broker():
+            nonlocal shutdown_started, shutdown_seconds
+            if not shutdown_started:
+                shutdown_started = True
+                started = time.monotonic()
+                broker.shutdown()
+                shutdown_seconds = round(time.monotonic() - started, 3)
+
+        stack.callback(shutdown_broker)
         broker.start()
 
         port = unused_port()
@@ -92,6 +106,7 @@ def run(args, root):
                 if error.code != 401:
                     raise
 
+        started = time.monotonic()
         clients = []
         for index in range(limit - 1):
             client = Client(broker, f"p272-{index:03}", keepalive=0)
@@ -115,6 +130,7 @@ def run(args, root):
             return b"Assinatura ativa." in client_log.read_bytes()
 
         wait_for(subscribed)
+        admission_seconds = round(time.monotonic() - started, 3)
         check_saturation(broker)
         with opener.open(authorized, timeout=5) as response:
             status = json.load(response)
@@ -131,18 +147,36 @@ def run(args, root):
         if subscriber.returncode != 0 or delivered != PAYLOAD:
             raise AssertionError("Client did not deliver the exact publication")
         wait_for(lambda: broker.metrics()["xmqr_connections_active"] == limit - 1)
-        with Client(broker, "p272-replacement") as replacement:
-            replacement.ping()
-            wait_for(lambda: broker.metrics()["xmqr_connections_active"] == limit)
+        replacement = Client(broker, "p272-replacement")
+        stack.callback(disconnect, replacement)
+        replacement.ping()
+        wait_for(lambda: broker.metrics()["xmqr_connections_active"] == limit)
+        clients.append(replacement)
 
-    return {"mqtt_connections": limit, "admin_connections": metrics["xmqr_connections_active"],
+        if shutdown_mode == "live":
+            # Exercise the server-stop path before the cleanup callbacks send
+            # a separate burst of client-initiated DISCONNECT packets.
+            shutdown_broker()
+        elif shutdown_mode == "drained":
+            started = time.monotonic()
+            for client in clients:
+                disconnect(client)
+            wait_for(lambda: broker.metrics()["xmqr_connections_active"] == 0
+                     and broker.metrics()["xmqr_sessions"] == 0, seconds=180)
+            drain_seconds = round(time.monotonic() - started, 3)
+
+    return {"shutdown_mode": shutdown_mode, "client_drain_seconds": drain_seconds,
+            "admission_seconds": admission_seconds, "shutdown_seconds": shutdown_seconds,
+            "mqtt_connections": limit, "admin_connections": metrics["xmqr_connections_active"],
             "admin_sessions": metrics["xmqr_sessions"], "admin_anonymous_denied": True,
             "excess_denied": True, "qos1_delivery": True, "slot_reused": True}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--connections", type=int, choices=(500, 1000), default=500)
+    parser.add_argument("--connections", type=int, choices=(500, 1000, 2000), default=500)
+    parser.add_argument("--shutdown-mode", choices=("live", "drained", "burst"), default="live",
+                        help="Stop with clients online, after they drain, or immediately after DISCONNECT")
     for name in ("broker", "client", "admin", "state-root"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     args = parser.parse_args()

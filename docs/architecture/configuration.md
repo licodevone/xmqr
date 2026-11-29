@@ -145,19 +145,19 @@ P54 acrescenta, incluído na versão0.11.0:
 max_connections = 64
 ```
 
-MQTT_MAX_CONNECTIONS prevalece sobre o TOML. Desde P274, o intervalo
-configurável é de 1 a 1.000 conexões e o padrão é 64.
+MQTT_MAX_CONNECTIONS prevalece sobre o TOML. No candidato P287, o intervalo
+configurável é de 1 a 2.000 conexões e o padrão é 64.
 
-Para habilitar o perfil de até 1.000 clientes em um único processo, ajuste
+Para habilitar o perfil de até 2.000 clientes em um único processo, ajuste
 as duas quotas na seção existente:
 
 ```toml
 [limits]
-max_connections = 1000
-max_sessions = 1000
+max_connections = 2000
+max_sessions = 2000
 ```
 
-Em ambiente, use `MQTT_MAX_CONNECTIONS=1000` e `MQTT_MAX_SESSIONS=1000`.
+Em ambiente, use `MQTT_MAX_CONNECTIONS=2000` e `MQTT_MAX_SESSIONS=2000`.
 As sessões persistentes desconectadas também ocupam a quota de sessões.
 O documento de estado continua limitado a 1.000.000 bytes, então a
 capacidade efetiva depende do volume de assinaturas, mensagens em trânsito,
@@ -278,7 +278,7 @@ Campos de [limits] e overrides explícitos:
 
 | TOML | Ambiente | Faixa/padrão |
 | --- | --- | --- |
-| max_sessions | MQTT_MAX_SESSIONS | 1..1000 / 64 |
+| max_sessions | MQTT_MAX_SESSIONS | 1..2000 / 64 |
 | max_retained | MQTT_MAX_RETAINED | 1..256 / 256 |
 | max_subscriptions | MQTT_MAX_SUBSCRIPTIONS | 1..256 / 256 por sessão |
 | max_offline | MQTT_MAX_OFFLINE | 1..64 / 64 por sessão |

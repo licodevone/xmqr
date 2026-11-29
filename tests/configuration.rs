@@ -175,7 +175,7 @@ impl Drop for BrokerChild {
 
 #[cfg_attr(not(unix), ignore = "requires Unix TCP integration environment")]
 #[tokio::test]
-async fn tcp_admits_1000_mqtt_clients_rejects_excess_and_reuses_slot() {
+async fn tcp_admits_2000_mqtt_clients_rejects_excess_and_reuses_slot() {
     use std::{
         io::{self, ErrorKind},
         net::TcpListener,
@@ -205,7 +205,7 @@ async fn tcp_admits_1000_mqtt_clients_rejects_excess_and_reuses_slot() {
         &path,
         format!(
             "version=1\n[broker]\nmode='open-lab'\nbind='{address}'\nstate_dir='state'\n\
-             [limits]\nmax_connections=1000\nmax_sessions=1000"
+             [limits]\nmax_connections=2000\nmax_sessions=2000"
         ),
     )
     .unwrap();
@@ -229,9 +229,9 @@ async fn tcp_admits_1000_mqtt_clients_rejects_excess_and_reuses_slot() {
     .expect("could not connect to the fixture broker");
 
     timeout(Duration::from_secs(180), async {
-        let mut clients = Vec::with_capacity(1000);
+        let mut clients = Vec::with_capacity(2000);
         clients.push(first);
-        for index in 0..1000_u16 {
+        for index in 0..2000_u16 {
             if index != 0 {
                 clients.push(TcpStream::connect(address).await.unwrap());
             }
@@ -256,7 +256,7 @@ async fn tcp_admits_1000_mqtt_clients_rejects_excess_and_reuses_slot() {
         // Socket closure can become observable just before the task drops its permit.
         loop {
             let mut replacement = TcpStream::connect(address).await.unwrap();
-            match handshake(&mut replacement, 1001).await {
+            match handshake(&mut replacement, 2001).await {
                 Ok(reply) => {
                     assert_eq!(reply, [0x20, 2, 0, 0]);
                     break;
@@ -520,10 +520,10 @@ fn check_config_validates_listener_quota_against_effective_bind_and_global_limit
 }
 
 #[test]
-fn check_config_accepts_500_and_1000_connections_and_sessions() {
+fn check_config_accepts_500_1000_and_2000_connections_and_sessions() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("broker.toml");
-    for limit in [500, 1000] {
+    for limit in [500, 1000, 2000] {
         fs::write(
             &path,
             format!(
@@ -637,7 +637,7 @@ fn invalid_connection_limit_never_creates_state() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("broker.toml");
     let state = directory.path().join("state");
-    for value in ["0", "1001", "invalid"] {
+    for value in ["0", "2001", "invalid"] {
         fs::write(
             &path,
             "version=1\n[broker]\nmode='open-lab'\n[limits]\nmax_connections=1",
@@ -711,7 +711,7 @@ fn relative_file_configuration_starts_and_stops_durably() {
 #[test]
 fn invalid_state_quotas_never_create_state() {
     for (field, key, ceiling) in [
-        ("max_sessions", "MQTT_MAX_SESSIONS", 1000),
+        ("max_sessions", "MQTT_MAX_SESSIONS", 2000),
         ("max_retained", "MQTT_MAX_RETAINED", 256),
         ("max_subscriptions", "MQTT_MAX_SUBSCRIPTIONS", 256),
         ("max_offline", "MQTT_MAX_OFFLINE", 64),
